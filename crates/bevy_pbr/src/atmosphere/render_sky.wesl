@@ -73,7 +73,7 @@ fn main(in: FullscreenVertexOutput) -> RenderSkyOutput {
     inscattering = apply_hdr_ceiling(inscattering * view.exposure);
 
     @if(DUAL_SOURCE_BLENDING)
-    return RenderSkyOutput(vec4(inscattering, 0.0), vec4(transmittance, 1.0));
+    return RenderSkyOutput(vec4(inscattering, 1.0), vec4(transmittance, 1.0));
     @if(!DUAL_SOURCE_BLENDING)
     let mean_transmittance = (transmittance.r + transmittance.g + transmittance.b) / 3.0;
     @if(!DUAL_SOURCE_BLENDING)

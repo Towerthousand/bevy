@@ -324,6 +324,16 @@ impl SpecializedRenderPipeline for RenderSkyBindGroupLayouts {
         } else {
             BlendFactor::SrcAlpha
         };
+        // The in-scattered light is scaled by the alpha that what's drawn left in the target,
+        // so a material can say how much of the air in front of a pixel is lit: all of it,
+        // with an alpha of one, as everything opaque has unless it writes another. With dual
+        // source blending the alpha is then put back to one, for what reads the target after.
+        // Without it the shader's alpha is the transmittance, so the alpha is left as it is.
+        let alpha_factors = if key.dual_source_blending {
+            (BlendFactor::One, BlendFactor::Zero)
+        } else {
+            (BlendFactor::Zero, BlendFactor::One)
+        };
 
         RenderPipelineDescriptor {
             label: Some(format!("render_sky_pipeline_{}", key.msaa_samples).into()),
@@ -340,13 +350,13 @@ impl SpecializedRenderPipeline for RenderSkyBindGroupLayouts {
                     format: TextureFormat::Rgba16Float,
                     blend: Some(BlendState {
                         color: BlendComponent {
-                            src_factor: BlendFactor::One,
+                            src_factor: BlendFactor::DstAlpha,
                             dst_factor,
                             operation: BlendOperation::Add,
                         },
                         alpha: BlendComponent {
-                            src_factor: BlendFactor::Zero,
-                            dst_factor: BlendFactor::One,
+                            src_factor: alpha_factors.0,
+                            dst_factor: alpha_factors.1,
                             operation: BlendOperation::Add,
                         },
                     }),
