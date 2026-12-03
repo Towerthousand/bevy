@@ -543,6 +543,27 @@ impl AtmosphereTransformsOffset {
     }
 }
 
+/// The axes of atmosphere space for a camera at `cam_pos`, in atmosphere space: up is the
+/// local planet surface normal, and back is a world-horizontal reference projected
+/// orthogonal to up.
+fn atmosphere_axes(cam_pos: Vec3A) -> (Vec3A, Vec3A, Vec3A) {
+    let atmo_y = cam_pos.try_normalize().unwrap_or(Vec3A::Y);
+
+    // `NEG_Z` is degenerate where up is close to ±Z, at the poles of a Z-up world. There,
+    // projecting it orthogonal to up leaves little more than rounding error, which can point
+    // anywhere, even along up itself, so `NEG_Y` is used instead. Which one it is doesn't
+    // matter for the picture, since every table drawn in atmosphere space is made again
+    // each frame, but it must be well away from up.
+    let world_ref = if atmo_y.z.abs() < 0.9 {
+        Vec3A::NEG_Z
+    } else {
+        Vec3A::NEG_Y
+    };
+    let atmo_z = (world_ref - atmo_y * atmo_y.dot(world_ref)).normalize();
+    let atmo_x = atmo_y.cross(atmo_z).normalize();
+    (atmo_x, atmo_y, atmo_z)
+}
+
 pub(super) fn prepare_atmosphere_transforms(
     views: Query<
         (Entity, &ExtractedView, &GpuAtmosphere),
@@ -571,18 +592,7 @@ pub(super) fn prepare_atmosphere_transforms(
                 .transform_point3(cam_world),
         );
 
-        // Up is the local planet surface normal.
-        let atmo_y = cam_pos.try_normalize().unwrap_or(Vec3A::Y);
-
-        // World-horizontal reference for back, projected orthogonal to atmo_y.
-        let world_ref = Vec3A::NEG_Z;
-        let ref_horizontal = world_ref - atmo_y * atmo_y.dot(world_ref);
-        let atmo_z = ref_horizontal.try_normalize().unwrap_or_else(|| {
-            // `NEG_Z` is degenerate at the poles of a Z-up world.
-            let fallback_ref = Vec3A::NEG_Y;
-            (fallback_ref - atmo_y * atmo_y.dot(fallback_ref)).normalize()
-        });
-        let atmo_x = atmo_y.cross(atmo_z).normalize();
+        let (atmo_x, atmo_y, atmo_z) = atmosphere_axes(cam_pos);
 
         let world_from_atmosphere = Mat4::from(Affine3A::from_cols(
             atmo_x,
@@ -852,5 +862,38 @@ pub(crate) fn prepare_atmosphere_buffers(
             buffer.write_buffer(&device, &queue);
             commands.entity(entity).insert(AtmosphereBuffer { buffer });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Near ±Z, `NEG_Z` projected orthogonal to up used to leave only rounding error, which
+    // normalized to a back that pointed nearly along up.
+    #[test]
+    fn atmosphere_axes_are_orthonormal_near_the_z_axis() {
+        let mut z = 3_600.0_f32;
+        while z < 4_600.0 {
+            for x in [0.0, -1.0e-6, -1.0e-4, -1.0e-3, 0.5] {
+                for cam_pos in [Vec3A::new(x, 0.0, z), Vec3A::new(x, 0.0, -z)] {
+                    let (atmo_x, atmo_y, atmo_z) = atmosphere_axes(cam_pos);
+                    assert!(atmo_y.abs_diff_eq(cam_pos.normalize(), 1.0e-6));
+                    for (a, b) in [(atmo_x, atmo_y), (atmo_y, atmo_z), (atmo_z, atmo_x)] {
+                        assert!(a.dot(b).abs() < 1.0e-5, "{cam_pos} gives {a} and {b}");
+                    }
+                    for axis in [atmo_x, atmo_y, atmo_z] {
+                        assert!((axis.length() - 1.0).abs() < 1.0e-5);
+                    }
+                }
+            }
+            z += 0.0371;
+        }
+    }
+
+    #[test]
+    fn atmosphere_axes_keep_back_world_horizontal_away_from_the_z_axis() {
+        let (_, _, atmo_z) = atmosphere_axes(Vec3A::new(0.0, 4_000.0, 0.0));
+        assert!(atmo_z.abs_diff_eq(Vec3A::NEG_Z, 1.0e-6));
     }
 }
