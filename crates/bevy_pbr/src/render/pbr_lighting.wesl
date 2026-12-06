@@ -930,17 +930,24 @@ color *= (*light).color.rgb * texture_sample;
     let P_as = (
         view_bindings::atmosphere.world_to_atmosphere * vec4(P, 1.0)
     ).xyz;
-    let P_clamped = clamp_to_surface(atmosphere, P_as);
-    let r = length(P_clamped);
-    let local_up = normalize(P_clamped);
-    let mu_light = dot(L, local_up);
+    // A point over the atmosphere's top isn't in its medium, and the transmittance LUT has
+    // nothing for it: sampled there, it dims and reddens the light by where the point happens
+    // to land past the LUT's edge. Such a point is in space, or on another body, as a moon is
+    // from its planet, whose light the planet only takes during an eclipse, which is the
+    // app's to shade. So the light there is left as it is.
+    if dot(P_as, P_as) <= atmosphere.outer_radius * atmosphere.outer_radius {
+        let P_clamped = clamp_to_surface(atmosphere, P_as);
+        let r = length(P_clamped);
+        let local_up = normalize(P_clamped);
+        let mu_light = dot(L, local_up);
 
-    // Sample atmosphere
-    let transmittance = sample_transmittance_lut(r, mu_light);
-    let sun_visibility = calculate_visible_sun_ratio(atmosphere, r, mu_light, (*light).sun_disk_angular_size);
+        // Sample atmosphere
+        let transmittance = sample_transmittance_lut(r, mu_light);
+        let sun_visibility = calculate_visible_sun_ratio(atmosphere, r, mu_light, (*light).sun_disk_angular_size);
 
-    // Apply atmospheric effects
-    color *= transmittance * sun_visibility;
+        // Apply atmospheric effects
+        color *= transmittance * sun_visibility;
+    }
 }
 
     return color;
