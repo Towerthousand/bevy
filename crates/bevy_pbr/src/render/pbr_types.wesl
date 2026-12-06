@@ -119,8 +119,10 @@ struct PbrInput {
     is_orthographic: bool,
     flags: u32,
     /// Multiplier applied to all directional lights before cascade and contact shadows,
-    /// use this for custom shadow maps. Defaults to 1.0.
-    directional_shadow_factor: f32,
+    /// use this for custom shadow maps. It's one for each of red, green, and blue, so that
+    /// what's in the light's way can colour what it lets through, as the air round a planet
+    /// reddens the light that gets past its edge. Defaults to 1.0.
+    directional_shadow_factor: vec3<f32>,
 };
 
 /// Creates a PbrInput with default values
@@ -148,7 +150,7 @@ fn pbr_input_new() -> PbrInput {
     pbr_input.lightmap_light = vec3<f32>(0.0);
 
     pbr_input.flags = 0u;
-    pbr_input.directional_shadow_factor = 1.0;
+    pbr_input.directional_shadow_factor = vec3<f32>(1.0);
 
     return pbr_input;
 }
